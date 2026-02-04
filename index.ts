@@ -10,10 +10,38 @@ import {
 import { Class, Users, Attendance } from "./schema";
 import jwt from "jsonwebtoken";
 import { authMiddleware, teacherAuthMiddleware } from "./middleware";
-import { da } from "zod/locales";
+import { WebSocketServer } from "ws";
 
 const app = express();
 app.use(express.json());
+
+const wss = new WebSocketServer({
+  noServer: true,
+});
+
+// Define a specific route for WebSocket
+const server = app.listen(3001, () => {
+  console.log("app running on port 3001");
+});
+
+server.on('upgrade', (request: any, socket: any, head: any) => {
+  if (request.url === '/ws') {
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      wss.emit('connection', ws, request);
+    });
+  } else {
+    socket.destroy(); // Reject WebSocket upgrades on other paths
+  }
+});
+
+// Handle WebSocket connections
+wss.on('connection', (ws) => {
+  ws.on('message', (message) => {
+    console.log('Received:', message);
+    ws.send(`Echo: ${message}`);
+  });
+});
+
 
 let activeSession: {
   classId: string;
@@ -83,7 +111,7 @@ app.post("/auth/login", async (req, res) => {
 
   const token = jwt.sign(
     { userId: user._id, role: user.role },
-    process.env.JWT_PASSWORD!
+    process.env.JWT_PASSWORD!,
   );
 
   return res.status(200).json({
@@ -196,7 +224,7 @@ app.post(
         studentIds: classDb.studentIds,
       },
     });
-  }
+  },
 );
 
 app.get("/class/:id", authMiddleware, async (req, res) => {
@@ -250,7 +278,7 @@ app.get(
       success: true,
       data: students.map((s) => [{ _id: s._id, name: s.name, email: s.email }]),
     });
-  }
+  },
 );
 
 app.get("/class/:id/my-attendance", authMiddleware, async (req, res) => {
@@ -318,10 +346,9 @@ app.post(
         startedAt: new Date(),
       },
     });
-  }
+  },
 );
 
-app.get("/ws", (req, res) => {});
 
 try {
   console.log(process.env.MONGO_URL!);
@@ -330,7 +357,3 @@ try {
 } catch (error) {
   console.error("mongoDB failed...");
 }
-
-app.listen(3001, () => {
-  console.log("app running on port 3001");
-});
